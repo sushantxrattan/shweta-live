@@ -350,6 +350,7 @@ const I4OPTION_INTRO='i4option ek trading aur investing analytics platform hai �
 const CEO_WELCOME='🙏 Namaste, Respected Manoj Sir! Oh — main aapko kaise nahi pehchanungi? Aap hi toh is company ke CEO aur founder hain! Aapka dil se dhanyavaad — aapne ye company khadi ki, itne logo ko rozgaar aur margdarshan diya, aur hum sabko ek parivaar ki tarah rakha. Aapka yahan aana mere liye garv ki baat hai. 💐 Boliye Sir — kya main aapko aapke baare mein batau, ya company ke baare mein?';
 function setNameCore(nm){
   nm=nm.replace(/^tanya\b/i,'taniya');
+  if(nm.trim().toLowerCase()==='guest'){nameAsked=true;taskReset();addMsg('🙏 '+dayGreet()+'! Main Shweta — Alpha Street Technologies ki virtual AI assistant. Pehle aapka naam batao — aapka naam kya hai?','her');return;}
   visitorName=nm.charAt(0).toUpperCase()+nm.slice(1); nameAsked=false;
   try{localStorage.setItem('shname',visitorName);}catch(e){}
   const low=visitorName.toLowerCase();
@@ -2559,7 +2560,7 @@ function handle(raw){
   }
   askLive(raw);
 }
-try{const _sn=localStorage.getItem('shname');if(_sn)visitorName=_sn;}catch(e){}
+try{const _sn=localStorage.getItem('shname');if(_sn&&_sn.toLowerCase()!=='guest')visitorName=_sn;else if(_sn){try{localStorage.removeItem('shname');}catch(e){}}}catch(e){}
 // 🧠 Pichla topic yaad rakhna (surprise, marathon run 8) — wapas aane par pichli baar ka topic
 function lastTopicLine(){try{const _lt=localStorage.getItem('shlasttopic');if(!_lt)return '';return ' Pichli baar aapne '+_lt+' ke baare mein poocha tha — aaj us par aage badhayein?';}catch(e){return '';}}
 // 🔄 Wapas aane par pehchan (surprise, marathon run 6) — kitne samay baad aaye, woh bhi batati hai
