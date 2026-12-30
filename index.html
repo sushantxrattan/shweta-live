@@ -168,6 +168,15 @@ body.fest #locchip{border-color:var(--acc);color:var(--acc)}
  #send{padding:0 12px}
  #festdeco{font-size:13px;letter-spacing:4px;max-width:96vw;overflow:hidden}
 }
+@media(max-width:900px) and (max-height:540px){
+ /* Run 156 phone keyboard: keyboard khule toh stage chhota,
+    chat + likhne wala box hamesha dikhe, side-scroll nahi. */
+ #env{height:20dvh;min-height:104px;max-height:170px}
+ #scenes,#quick{display:none}
+ #mediapanel{display:none}
+ #mediapanel.act{display:flex}
+ #msgs{min-height:0}
+}
 </style></head><body>
 <div id="stage">
  <div id="topbar">
@@ -238,7 +247,7 @@ body.fest #locchip{border-color:var(--acc);color:var(--acc)}
   <button onclick="ask('camera on karo')">📷 Camera</button>
   <button onclick="ask('point karke batao')">👆 Point &amp; Tell</button>
  </div>
- <div id="inrow"><button id="cambtn" onclick="camBtn()" title="Camera — photo dikhao">📷</button><input id="in" placeholder="Shweta ko command do ya kuch poochho… (↑ se pichla message)" onkeydown="inputKey(event)"><button id="send" onclick="send()">Bhejo</button><button id="micbtn" onclick="micListen()" title="Bolo — Shweta sunegi">🎙️ Bolo</button><button id="wakebtn" onclick="wakeToggle()" title="Suno — 'Shweta' bolte hi main jaag jaungi">🎙️ Suno</button><button id="clear" onclick="clearChat()" title="Chat saaf karo">🧹 Saaf</button></div>
+ <div id="inrow"><button id="cambtn" onclick="camBtn()" title="Camera — photo dikhao">📷</button><input id="in" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" placeholder="Shweta ko command do ya kuch poochho… (↑ se pichla message)" onkeydown="inputKey(event)"><button id="send" onclick="send()">Bhejo</button><button id="micbtn" onclick="micListen()" title="Bolo — Shweta sunegi">🎙️ Bolo</button><button id="wakebtn" onclick="wakeToggle()" title="Suno — 'Shweta' bolte hi main jaag jaungi">🎙️ Suno</button><button id="clear" onclick="clearChat()" title="Chat saaf karo">🧹 Saaf</button></div>
 </div>
 
 <audio id="voice" preload="auto" style="display:none"></audio>
@@ -873,14 +882,45 @@ function _tlogFlush(){
 // bhej deta hai (fire-and-forget). LOG_ON=false par ye bilkul band hai —
 // live behaviour mein koi badlaav nahi.
 let _pendingQ='';
+// Run 156 — sawal-jama outbox: net fail / HTTP error par sawal
+// (+photo) phone/PC mein hi surakshit queue mein rahega, net
+// wapas aate hi Worker ko apne aap dobara jayega — taaki har
+// sawal Training Portal tak pahunche, beech mein khoye nahi.
+const _LOGQ_KEY='shlogq';
+function _logQRead(){try{const q=JSON.parse(localStorage.getItem(_LOGQ_KEY)||'[]');return Array.isArray(q)?q:[];}catch(e){return[];}}
+function _logQSave(b){
+  try{
+    const q=_logQRead();q.push(b);while(q.length>20)q.shift();
+    try{localStorage.setItem(_LOGQ_KEY,JSON.stringify(q));}
+    catch(e){const b2=Object.assign({},b);delete b2.photo;q[q.length-1]=b2;localStorage.setItem(_LOGQ_KEY,JSON.stringify(q));}
+  }catch(e){}
+}
+function _logQSend(b){
+  return fetch(BRAIN_PROXY+'/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),keepalive:true})
+    .then(function(r){if(!r||!r.ok)throw new Error('log http');});
+}
+function logQFlush(){
+  try{
+    if(!LOG_ON||!BRAIN_PROXY)return;
+    const q=_logQRead();if(!q.length)return;
+    const b=q[0];
+    _logQSend(b).then(function(){
+      const q2=_logQRead().filter(function(x){return x.ts!==b.ts;});
+      try{localStorage.setItem(_LOGQ_KEY,JSON.stringify(q2));}catch(e){}
+      if(q2.length)logQFlush();
+    }).catch(function(){});
+  }catch(e){}
+}
 function logQ(name,q,a,kind,photo){
   try{
     if(!LOG_ON||!BRAIN_PROXY)return;
     const _b={name:name||'',q:q||'',a:a||'',kind:kind||'',ts:Date.now()};
     if(photo)_b.photo=photo; // Run 152: camera photo bhi sawal-jama mein
-    fetch(BRAIN_PROXY+'/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(_b),keepalive:true}).catch(function(){});
+    _logQSend(_b).catch(function(){_logQSave(_b);});
   }catch(e){}
 }
+try{window.addEventListener('online',logQFlush);}catch(e){}
+try{setTimeout(logQFlush,4000);}catch(e){}
 // 🖥️ Media panel (quality overhaul, 2026-11-23): stage ki khali jagah —
 // idle mein ghumte hue suggested questions; camera on ho toh BADA live
 // preview + bade capture buttons; photo khiche toh wahi panel mein
@@ -2688,6 +2728,8 @@ function handle(raw){
   if(!/upi/.test(t)&&!/locker/.test(t)&&/(bank account|bank).*(change|badalna|badal do|badlein|update kar)|bank badalna/.test(t)){teachAnswer('teachBANK','Shweta · Bank account badalna','Stablex par bank account badalne ke liye naya account add karo aur use primary banao. Dhyaan rahe — bank badalne par suraksha ke liye 24 ghante tak withdrawal ruka rehta hai, isliye zaroorat ho tabhi badlo.','nl_bank_change');return;}
   // Run 49 (2026-11-23): coin bechkar INR nikalna — poora flow (Spot → Funding → Withdraw INR).
   // Line-131 wale 'bechne par paisa' route se PEHLE (warna woh is sawal ko hijack kar leta).
+  // R156 paisa withdraw — Add INR se ulta jawab na aaye
+  if(!/crypto|coin|usdt|btc|ppf|epf|nps|mutual fund|fixed deposit/.test(t)&&/(paisa|paise|inr).*(withdraw|nikal)|withdraw.*(paisa|paise|bank)|bank mein.*(paisa|paise).*nikal/.test(t)){teachAnswer('teachWDINR','Shweta · Paisa withdraw (Ep-8)','Stablex se paisa bank mein nikalne ke liye Wallets mein Withdraw INR chuno, amount dalo aur apne registered (verified) bank account mein request kar do — paisa seedha tumhare bank account mein aayega. Withdraw sirf tumhare apne naam ke verified bank account mein hota hai; request ka status Wallets ki history mein dikhta hai.','bkWdInr');return;}
   if(/bechkar.*(inr|paisa|bank)|sell ke baad.*(inr|paisa|bank)|bechne ke baad.*(paisa|inr|bank)|coin bech.*nikal/.test(t)){teachAnswer('teachWDINR','Shweta · Coin bechkar INR nikalna','Stablex par coin bechne par paisa pehle tumhare Spot wallet mein INR mein aata hai — wahan se Wallets mein Fund Transfer se use FREE aur instant Funding Wallet mein bhejo, phir Withdraw INR se apne primary bank account mein nikaal lo. Yaad rakho: TDS sirf 1% hai aur sirf SELL par lagta hai, BUY par bilkul nahi — har quarter mein TDS certificate bhi milta hai.','bkWdInr');return;}
   if(/(bech|sell).*(paisa|inr|bank)|paisa.*(bech|sell)/.test(t)){teachAnswer('teachBUYSELL','Shweta · Bechne par paisa kahan aata hai','Stablex par saare pairs COIN/INR mein hain — isliye crypto bechne par paisa seedha INR mein tumhare Spot wallet mein aata hai. Wahan se chaaho toh use dobara trade karo, ya Withdraw INR se apne bank mein nikaal lo.','nl_sell_inr');return;}
   if(/sardari|compliance/.test(t)){teachAnswer('perSardari','Shweta · Ajay Sardari Sir ka parichay','Ajay Sardari Sir Stablex ke Compliance Executive hain — Stablex ka compliance kaam wahi sambhalte hain. Aur ek khaas baat pehle hi saaf kar dun: ye hamare i4option wale Ajay Sir se bilkul alag hain. Office mein do Ajay hain — Ajay Sir i4option ke developer hain, aur Ajay Sardari Sir Stablex ke Compliance Executive. Dono ki apni alag pehchan hai.','ajaySardari');return;}
@@ -2748,8 +2790,10 @@ function handle(raw){
   // Run 97 (2026-12-09) — SIP kist timing + SIP fayde + account safe:
   // generic /sip/ route aur BANK 'Stablex safe' entry se pehle (corpus
   // facts ka page-layer parity; teachSIP/teachSEC clip ke saath, TTS).
+  // R156 SIP minimum — kist-date route se pehle
+  if(/sip.*(minimum|kam se kam|kitne rupaye se|kitni rakam se|chhoti rakam)/.test(t)){teachAnswer('teachSIP','Shweta · SIP minimum rakam','Stablex par crypto SIP ki kam se kam rakam sirf ₹100 hai — ₹100 se shuruaat ho jati hai, ₹500 sirf ek example hai, minimum nahi. SIP Daily, Weekly ya Monthly set kar sakte ho; daam ka jokhim hamesha rehta hai, koi munafa pakka nahi hota. Crypto products and NFTs are unregulated and can be highly risky. There may be no regulatory recourse for any loss from such transactions.');return;}
   if(/sip.*kist.*(kab|kat)|sip ki kist/.test(t)){teachAnswer('teachSIP','Shweta · SIP ki kist kab kat-ti hai','SIP ki kist usi din kat-ti hai jo Stablex par SIP set karte time chuni thi — daily, weekly ya monthly; jaise har mahine ki 5 tareekh chuni ho toh har mahine 5 ko kist kat kar coin khareed liya jata hai; kist rokni ho toh SIP section se Cancel chuno — ye sirf shiksha hai, koi salah nahi.');return;}
-  if(/sip.*fayde|fayde.*sip/.test(t)){teachAnswer('teachSIP','Shweta · SIP ke fayde','SIP ke teen fayde hote hain — pehla, chhoti rakam se shuruat, 500 rupaye se bhi coin khareed sakte ho; dusra, daam upar-neeche ho toh average cost santulit hoti hai; teesra, discipline banta hai, SIP chalti rehti hai — lekin koi turant fayde ka vaada nahi — ye sirf shiksha hai, koi salah nahi.');return;}
+  if(/sip.*fayde|fayde.*sip/.test(t)){teachAnswer('teachSIP','Shweta · SIP ke fayde','SIP ke teen fayde hote hain — pehla, chhoti rakam se shuruat, sirf 100 rupaye se bhi SIP shuru ho jati hai; dusra, daam upar-neeche ho toh average cost santulit hoti hai; teesra, discipline banta hai, SIP chalti rehti hai — lekin koi turant fayde ka vaada nahi — ye sirf shiksha hai, koi salah nahi.');return;}
   if(/stablex account ko safe|account ko safe rakh/.test(t)){teachAnswer('teachSEC','Shweta · Stablex account safe rakhna','Stablex account ko safe rakhne ke liye chaar baatein — mazboot password rakho, 2FA on karo, OTP ya private key kabhi kisi ko mat batana, aur backup codes ko surakshit jagah likh kar rakho; hamesha official website ya app se hi login karo — suraksha pehle, trading baad mein — ye sirf shiksha hai, koi salah nahi.');return;}
   if(/sip.*kitna.*paisa|sip.*paisa lagana/.test(t)){teachAnswer('teachSIP','Shweta · SIP mein kitna paisa lagana chahiye','Paisa lagana ho toh SIP mein koi ek sahi rakam nahi hoti — apni aamdani, kharch aur lakshya ke hisaab se chhoti rakam se shuru karo aur aamdani badhne par kist badhao; Stablex par SIP Daily, Weekly ya Monthly set hoti hai aur rakam baad mein badli bhi ja sakti hai; SIP mein paisa lagane se pehle apna budget dekh lo — SIP koi guarantee nahi deti, crypto risky hota hai, ye hamesha yaad rakhna.','nl_sip_kitna');return;}
   if(!/reel|pehla kadam/.test(t)&&/\bsip\b|systematic/.test(t)){teachAnswer('teachSIP','Shweta · SIP samjha rahi hai','SIP matlab Systematic Investment Plan — screen par dekho: har mahine ek fixed chhoti rakam, sikke badhte hue dher mein judti jati hai. Stablex par SIP se tum har mahine apne aap crypto khareed sakte ho; bazaar upar-neeche hota rahe toh tumhari average cost khud santulit hoti rehti hai. Ye lambi avadhi ki ek aadat hai — koi turant fayde ka vaada nahi, aur hota bhi nahi hai; crypto risky hota hai, ye hamesha yaad rakhna.');return;}
